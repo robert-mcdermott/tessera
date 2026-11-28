@@ -173,7 +173,22 @@ def test_a_leaders_authorship_alone_is_weak_evidence() -> None:
     assert two == pytest.approx(0.98)  # members, senior leader, affiliation, and grant: capped
 
 
-def test_inbox_themes_and_openings(demo) -> None:  # type: ignore[no-untyped-def]
+class _DemoDay(date):
+    """Today, as the demo was built for it."""
+
+    @classmethod
+    def today(cls) -> date:  # type: ignore[override]
+        return TODAY
+
+
+def test_inbox_themes_and_openings(demo, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
+    # The demo's openings close days after the demo's today: judge them on that day, not on
+    # the real one, or the test fails once the real calendar passes a deadline.
+    from tessera.api.routers import groups as groups_routes
+    from tessera.groups import inbox as group_inbox
+
+    for module in (groups_routes, group_inbox):
+        monkeypatch.setattr(module, "date", _DemoDay)
     _, client = demo
     overview = client.get("/api/v1/groups/cancer-immunotherapy-program/overview").json()["data"]
     assert [t["kind"] for t in overview["themes"]] == ["project", "theme"]

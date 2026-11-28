@@ -179,6 +179,9 @@ class InsightConfig:
 AI_PROVIDERS = ("openai", "anthropic", "bedrock")
 AI_DEFAULT_URLS = {"openai": "https://api.openai.com/v1", "anthropic": "https://api.anthropic.com"}
 AI_DEFAULT_KEYS = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY"}
+# The longest reply when max_tokens is unset. Current Claude models always think before they
+# answer, and the thinking counts toward the limit, so theirs is larger.
+AI_DEFAULT_MAX_TOKENS = {"openai": 1500, "anthropic": 16000, "bedrock": 16000}
 
 
 @dataclass(frozen=True)
@@ -197,8 +200,8 @@ class AIConfig:
     api_key_env: str = ""  # the variable holding the key; empty: the provider's usual one
     region: str = ""  # Bedrock: the AWS region, such as us-west-2
     headers: tuple[str, ...] = ()  # extra "Name: value" headers for a gateway (no secrets)
-    max_tokens: int = 1500
-    temperature: float = 0.2
+    max_tokens: int | None = None  # unset: the provider's default (AI_DEFAULT_MAX_TOKENS)
+    temperature: float | None = None  # sent only when set: current Claude models refuse one
     timeout_seconds: int = 120
     daily_limit: int = 100  # questions per person per day; 0: no limit
     roles: tuple[str, ...] = ()  # the roles that may use it; empty: everyone who may read
@@ -215,6 +218,13 @@ class AIConfig:
     @property
     def key_env(self) -> str:
         return self.api_key_env or AI_DEFAULT_KEYS.get(self.provider, "")
+
+    @property
+    def output_tokens(self) -> int:
+        """The longest reply, its thinking included: ``max_tokens``, or the provider's default."""
+        if self.max_tokens is not None:
+            return self.max_tokens
+        return AI_DEFAULT_MAX_TOKENS.get(self.provider, 1500)
 
 
 OIDC_ROLES = ("admin", "curator", "manager", "researcher", "viewer")
@@ -556,12 +566,21 @@ def _apply_env(
     for f in fields(cls):
         var = f"{ENV_PREFIX}{section.upper()}_{f.name.upper()}"
         if var in environ and _scalar_type(f.type) is not None:
+            if str(f.type) in _OPTIONAL_NUMBERS and not environ[var].strip():
+                table[f.name] = None  # an empty variable leaves the setting unset
+                continue
             table[f.name] = _coerce_env(environ[var], _scalar_type(f.type), var, problems)
     return table
 
 
+# Numbers that may be left unset (``ai.temperature``, ``ai.max_tokens``).
+_OPTIONAL_NUMBERS: dict[str, type] = {"int | None": int, "float | None": float}
+
+
 def _scalar_type(annotation: Any) -> type | None:
     text = str(annotation)
+    if text in _OPTIONAL_NUMBERS:
+        return _OPTIONAL_NUMBERS[text]
     for kind in (bool, int, float, str):
         if text == kind.__name__:
             return kind
@@ -619,6 +638,8 @@ def _build(cls: type, section: str, table: dict[str, Any], problems: list[str]) 
 
 
 def _convert(value: Any, expected: str, label: str, problems: list[str]) -> Any:
+    if expected in _OPTIONAL_NUMBERS:  # given, so a number like any other
+        expected = _OPTIONAL_NUMBERS[expected].__name__
     if expected.startswith("tuple"):
         if isinstance(value, str):
             value = [value]
@@ -963,9 +984,9 @@ def validate(config: Config) -> list[str]:
                 problems.append(f"ai.headers: {header!r} is not 'Name: value'")
             elif header.split(":", 1)[0].strip().lower() in ("authorization", "x-api-key"):
                 problems.append("ai.headers: keys are never written in this file; use api_key_env")
-        if not 1 <= ai.max_tokens <= 64000:
+        if ai.max_tokens is not None and not 1 <= ai.max_tokens <= 64000:
             problems.append("ai.max_tokens must be between 1 and 64000")
-        if not 0 <= ai.temperature <= 2:
+        if ai.temperature is not None and not 0 <= ai.temperature <= 2:
             problems.append("ai.temperature must be between 0 and 2")
         if ai.daily_limit < 0 or ai.log_days < 1 or ai.timeout_seconds < 1:
             problems.append("ai.daily_limit must be 0 or more, and ai.log_days and "
