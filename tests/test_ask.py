@@ -387,7 +387,7 @@ class _Silent(Provider):
     def __init__(self) -> None:
         pass
 
-    def stream(self, system, messages, tools=None):  # type: ignore[no-untyped-def]
+    def stream(self, system, messages, tools=None, *, use_tools=True):  # type: ignore[no-untyped-def]
         yield {"type": "tool_call", "id": "c1", "name": "search", "arguments": {"query": "x"}}
         yield {"type": "done", "stop": "tool_calls", "usage": {}}
 
@@ -409,6 +409,73 @@ def test_a_stopped_exchange_is_logged(world: World) -> None:
         events.close()
         rows, _ = log.recent(engine, limit=1)
         assert rows[0]["question"] == "Stop me" and rows[0]["status"] == "stopped"
+    finally:
+        engine.dispose()
+
+
+THOUGHT = {"type": "thinking", "thinking": "", "signature": "sig-1"}
+
+
+class _Thinking(Provider):
+    """Thinks and calls a tool on the first round, then answers; or ends as ``fails`` says."""
+
+    name = "anthropic"
+
+    def __init__(self, fails: Exception | None = None) -> None:
+        self.rounds: list[tuple[list[dict[str, Any]], Any, bool]] = []
+        self.fails = fails
+
+    def stream(self, system, messages, tools=None, *, use_tools=True):  # type: ignore[no-untyped-def]
+        self.rounds.append(([dict(m) for m in messages], tools, use_tools))
+        if self.fails is not None:
+            yield {"type": "text", "text": "Partly"}
+            raise self.fails
+        if len(self.rounds) == 1:
+            use = {"type": "tool_use", "id": "c1", "name": "search", "input": {"query": "x"}}
+            yield {"type": "turn", "provider": "anthropic", "content": [THOUGHT, use]}
+            yield {"type": "tool_call", "id": "c1", "name": "search", "arguments": {"query": "x"}}
+        else:
+            yield {"type": "text", "text": "Nothing found."}
+        yield {"type": "done", "stop": "end_turn", "usage": {}}
+
+    def close(self) -> None:
+        pass
+
+
+def _exchange(engine, provider: Provider) -> Exchange:  # type: ignore[no-untyped-def]
+    return Exchange(
+        engine=engine, config=AIConfig(enabled=True, provider="anthropic", model="m"),
+        provider=provider, toolbox=Toolbox(lambda path, params: (200, {"data": {}})),
+        owner="someone", asked_by="someone", organization="Org", question="Who?")  # fmt: skip
+
+
+def test_the_model_gets_its_thinking_back_and_the_same_tools_every_round(world: World) -> None:
+    config = load_config(world.path / "tessera.toml", env={})
+    engine = make_engine(config.ledger_url)
+    try:
+        provider = _Thinking()
+        list(_exchange(engine, provider).events())
+        (_, first_tools, _), (second, second_tools, _) = provider.rounds
+        assistant = second[1]
+        assert assistant["role"] == "assistant"
+        assert assistant["native"]["content"][0] == THOUGHT  # thinking, unchanged, then the call
+        assert first_tools is second_tools is not None
+    finally:
+        engine.dispose()
+
+
+def test_an_answer_cut_off_or_declined_says_so(world: World) -> None:
+    from tessera.ai.providers import CutOff, Declined
+
+    config = load_config(world.path / "tessera.toml", env={})
+    engine = make_engine(config.ledger_url)
+    try:
+        cut = list(_exchange(engine, _Thinking(CutOff("cut off at 16,000 tokens"))).events())[-1]
+        assert cut["status"] == "failed" and "max_tokens" in cut["answer"]
+        refused = list(_exchange(engine, _Thinking(Declined("refusal"))).events())[-1]
+        assert refused["status"] == "declined" and "declined to answer" in refused["answer"]
+        rows, _ = log.recent(engine, limit=2)
+        assert {r["error"] for r in rows} == {"cut off at 16,000 tokens", "refusal"}
     finally:
         engine.dispose()
 

@@ -33,7 +33,7 @@ services:
     build:
       context: ../..
       dockerfile: deploy/container/Dockerfile
-    image: tessera:1.0.0
+    image: tessera:1.0.1
     restart: unless-stopped
     depends_on:
       db:

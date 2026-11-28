@@ -100,6 +100,7 @@ enabled = true
 provider = "openai"
 base_url = "http://127.0.0.1:11434/v1"
 model = "gemma4:31b-cloud"
+temperature = 0.2
 ```
 
 The same model through Ollama's Anthropic-compatible endpoint:
@@ -110,6 +111,7 @@ enabled = true
 provider = "anthropic"
 base_url = "http://127.0.0.1:11434"
 model = "gemma4:31b-cloud"
+temperature = 0.2
 ```
 
 OpenAI's or Anthropic's own service: leave `base_url` empty and put the key in `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` (or name another variable with `api_key_env`):
@@ -149,6 +151,7 @@ enabled = true
 provider = "openai"
 base_url = "http://127.0.0.1:11434/v1"
 model = "gemma4:31b-cloud"
+temperature = 0.2
 ```
 
 Then check the connection and start (or restart) the demo:

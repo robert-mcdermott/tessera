@@ -4,6 +4,7 @@ unreviewed sent (AI-05); every exchange logged."""
 
 from __future__ import annotations
 
+import base64
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -15,7 +16,7 @@ from fastapi.testclient import TestClient
 from tessera.ai import log
 from tessera.ai.context import scrub
 from tessera.ai.eventstream import EventStreamError, encode, frames
-from tessera.ai.providers import ProviderError, make
+from tessera.ai.providers import CutOff, Declined, ProviderError, make
 from tessera.ai.sigv4 import sign
 from tessera.api.access import POLICIES
 from tessera.api.app import create_app
@@ -171,7 +172,7 @@ def test_anthropic_streams_text_and_tool_use() -> None:
 
 
 def _bedrock_stream() -> bytes:
-    events = [
+    return _eventstream([
         ("contentBlockDelta", {"contentBlockIndex": 0, "delta": {"text": "Hel"}}),
         ("contentBlockDelta", {"contentBlockIndex": 0, "delta": {"text": "lo"}}),
         ("contentBlockStart", {"contentBlockIndex": 1, "start": {"toolUse": {
@@ -181,9 +182,7 @@ def _bedrock_stream() -> bytes:
         ("contentBlockStop", {"contentBlockIndex": 1}),
         ("messageStop", {"stopReason": "tool_use"}),
         ("metadata", {"usage": {"inputTokens": 30, "outputTokens": 7}}),
-    ]  # fmt: skip
-    return b"".join(encode({":event-type": kind, ":message-type": "event"}, json.dumps(data).encode())  # noqa: E501
-                    for kind, data in events)  # fmt: skip
+    ])  # fmt: skip
 
 
 def test_bedrock_decodes_its_event_stream_with_an_api_key_or_signed_keys() -> None:
@@ -228,6 +227,220 @@ def test_errors_say_what_happened() -> None:
         refused.complete("S", [{"role": "user", "text": "Hi"}])
     with pytest.raises(ProviderError, match="not enabled"):
         make(AIConfig())
+
+
+# --- current models: sampling, thinking, and how a reply ends ----------------------------------
+
+
+def _eventstream(events: list[tuple[str, dict]]) -> bytes:
+    return b"".join(encode({":event-type": kind, ":message-type": "event"}, json.dumps(data).encode())  # noqa: E501
+                    for kind, data in events)  # fmt: skip
+
+
+def _ending(provider: str, stop: str, extra: dict | None = None) -> bytes:
+    """A short reply in each protocol's shape, ending with ``stop``."""
+    if provider == "openai":
+        return _sse([{"choices": [{"delta": {"content": "Hi"}, "finish_reason": stop}]}]
+                    ) + b"data: [DONE]\n\n"  # fmt: skip
+    if provider == "anthropic":
+        return _sse([
+            {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},  # noqa: E501
+            {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Hi"}},  # noqa: E501
+            {"type": "content_block_stop", "index": 0},
+            {"type": "message_delta", "delta": {"stop_reason": stop, **(extra or {})}},
+        ])  # fmt: skip
+    return _eventstream([("contentBlockDelta", {"contentBlockIndex": 0, "delta": {"text": "Hi"}}),
+                         ("messageStop", {"stopReason": stop})])  # fmt: skip
+
+
+def _provider(provider: str, replies: list[bytes], seen: list[httpx.Request], **settings):  # type: ignore[no-untyped-def]
+    def answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, content=replies[min(len(seen), len(replies)) - 1])
+
+    base = "http://x/v1" if provider == "openai" else "http://x"
+    config = AIConfig(enabled=True, provider=provider, model="m", base_url=base, **settings)
+    env = {"AWS_BEARER_TOKEN_BEDROCK": "abc"}
+    return make(config, env=env, transport=httpx.MockTransport(answer))
+
+
+def _sent(provider: str, **settings) -> dict:  # type: ignore[no-untyped-def]
+    seen: list[httpx.Request] = []
+    done = "stop" if provider == "openai" else "end_turn"
+    _provider(provider, [_ending(provider, done)], seen, **settings).complete(
+        "S", [{"role": "user", "text": "Hi"}])  # fmt: skip
+    return json.loads(seen[0].content)
+
+
+@pytest.mark.parametrize("provider", ["openai", "anthropic", "bedrock"])
+def test_a_temperature_is_sent_only_when_one_is_set(provider: str) -> None:
+    """Current Claude models refuse any temperature (a 400 on every request), and OpenAI's
+    reasoning models any but their own: none is sent unless the configuration gives one."""
+    unset = _sent(provider)
+    assert "temperature" not in unset and "temperature" not in unset.get("inferenceConfig", {})
+    given = _sent(provider, temperature=0.2)
+    assert (given.get("temperature") or given["inferenceConfig"]["temperature"]) == 0.2
+
+
+@pytest.mark.parametrize(("provider", "default"),
+                         [("openai", 1500), ("anthropic", 16000), ("bedrock", 16000)])  # fmt: skip
+def test_the_longest_reply_leaves_room_for_thinking(provider: str, default: int) -> None:
+    """Current Claude models always think first, and the thinking counts toward the limit."""
+
+    def limit(body: dict) -> int:
+        return body.get("max_tokens") or body["inferenceConfig"]["maxTokens"]
+
+    assert limit(_sent(provider)) == default
+    assert limit(_sent(provider, max_tokens=4000)) == 4000
+
+
+def test_temperature_and_max_tokens_may_be_left_unset(instance: Instance) -> None:
+    config = _config(instance, AI_SECTION)
+    assert config.ai.temperature is None and config.ai.max_tokens is None
+    assert config.ai.output_tokens == 1500
+    config = _config(instance, AI_SECTION + "temperature = 0.2\nmax_tokens = 4000\n")
+    assert config.ai.temperature == 0.2 and config.ai.output_tokens == 4000
+    env = {"TESSERA_AI_TEMPERATURE": "0.5", "TESSERA_AI_MAX_TOKENS": "8000"}
+    assert load_config(instance.path, env=env).ai.temperature == 0.5
+    assert load_config(instance.path, env=env).ai.max_tokens == 8000
+    # An empty variable leaves the setting unset, whatever the file says.
+    unset = load_config(
+        instance.path, env={"TESSERA_AI_TEMPERATURE": "", "TESSERA_AI_MAX_TOKENS": " "}
+    )
+    assert unset.ai.temperature is None and unset.ai.max_tokens is None
+    with pytest.raises(ConfigError) as caught:
+        load_config(instance.path, env={"TESSERA_AI_TEMPERATURE": "warm"})
+    assert any("TESSERA_AI_TEMPERATURE must be a number" in p for p in caught.value.problems)
+    with pytest.raises(ConfigError) as caught:
+        _config(instance, AI_SECTION + 'temperature = 3\nmax_tokens = "many"\n')
+    assert any("ai.temperature must be between 0 and 2" in p for p in caught.value.problems)
+    assert any("ai.max_tokens must be an integer" in p for p in caught.value.problems)
+
+
+def test_anthropic_thinking_goes_back_unchanged_with_the_tool_results() -> None:
+    """The Messages API requires an assistant turn's thinking blocks, complete and unmodified,
+    alongside its tool use when the tool results come back; and the tools stay defined."""
+    seen: list[httpx.Request] = []
+    first = _sse([
+        {"type": "message_start", "message": {"usage": {"input_tokens": 5}}},
+        {"type": "content_block_start", "index": 0, "content_block": {
+            "type": "thinking", "thinking": "", "signature": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {
+            "type": "thinking_delta", "thinking": "Search first."}},
+        {"type": "content_block_delta", "index": 0, "delta": {
+            "type": "signature_delta", "signature": "sig-1"}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "content_block_start", "index": 1, "content_block": {
+            "type": "redacted_thinking", "data": "opaque"}},
+        {"type": "content_block_stop", "index": 1},
+        {"type": "content_block_start", "index": 2, "content_block": {
+            "type": "tool_use", "id": "t1", "name": "search_people", "input": {}}},
+        {"type": "content_block_delta", "index": 2, "delta": {
+            "type": "input_json_delta", "partial_json": '{"topic": "HIV"}'}},
+        {"type": "content_block_stop", "index": 2},
+        {"type": "message_delta", "delta": {"stop_reason": "tool_use"}},
+    ])  # fmt: skip
+    provider = _provider("anthropic", [first, _ending("anthropic", "end_turn")], seen)
+    reply = provider.complete("S", [{"role": "user", "text": "Who?"}], TOOLS)
+    assert reply.turn == [
+        {"type": "thinking", "thinking": "Search first.", "signature": "sig-1"},
+        {"type": "redacted_thinking", "data": "opaque"},
+        {"type": "tool_use", "id": "t1", "name": "search_people", "input": {"topic": "HIV"}},
+    ]
+    messages = [{"role": "user", "text": "Who?"},
+                {"role": "assistant", "text": reply.text, "tool_calls": reply.tool_calls,
+                 "native": {"provider": "anthropic", "content": reply.turn}},
+                {"role": "tool", "id": "t1", "name": "search_people", "content": "{}"}]  # fmt: skip
+    provider.complete("S", messages, TOOLS, use_tools=False)
+    again = json.loads(seen[1].content)
+    assert again["messages"][1] == {"role": "assistant", "content": reply.turn}
+    assert again["messages"][2]["content"][0]["tool_use_id"] == "t1"
+    assert again["tools"][0]["name"] == "search_people" and again["tool_choice"] == {"type": "none"}
+
+
+def test_bedrock_reasoning_goes_back_unchanged_with_the_tool_results() -> None:
+    seen: list[httpx.Request] = []
+    hidden = base64.b64encode(b"encrypted").decode()
+    first = _eventstream([
+        ("contentBlockDelta", {"contentBlockIndex": 0, "delta": {"reasoningContent": {"text": "Search "}}}),  # noqa: E501
+        ("contentBlockDelta", {"contentBlockIndex": 0, "delta": {"reasoningContent": {"text": "first."}}}),  # noqa: E501
+        ("contentBlockDelta", {"contentBlockIndex": 0, "delta": {"reasoningContent": {"signature": "sig-1"}}}),  # noqa: E501
+        ("contentBlockStop", {"contentBlockIndex": 0}),
+        ("contentBlockDelta", {"contentBlockIndex": 1, "delta": {"reasoningContent": {"redactedContent": hidden}}}),  # noqa: E501
+        ("contentBlockStop", {"contentBlockIndex": 1}),
+        ("contentBlockStart", {"contentBlockIndex": 2, "start": {"toolUse": {
+            "toolUseId": "u1", "name": "search_people"}}}),
+        ("contentBlockDelta", {"contentBlockIndex": 2, "delta": {"toolUse": {"input": '{"topic": "AML"}'}}}),  # noqa: E501
+        ("contentBlockStop", {"contentBlockIndex": 2}),
+        ("messageStop", {"stopReason": "tool_use"}),
+    ])  # fmt: skip
+    provider = _provider("bedrock", [first, _ending("bedrock", "end_turn")], seen)
+    reply = provider.complete("S", [{"role": "user", "text": "Who?"}], TOOLS)
+    assert reply.turn == [
+        {"reasoningContent": {"reasoningText": {"text": "Search first.", "signature": "sig-1"}}},
+        {"reasoningContent": {"redactedContent": hidden}},
+        {"toolUse": {"toolUseId": "u1", "name": "search_people", "input": {"topic": "AML"}}},
+    ]
+    messages = [{"role": "user", "text": "Who?"},
+                {"role": "assistant", "text": "", "tool_calls": reply.tool_calls,
+                 "native": {"provider": "bedrock", "content": reply.turn}},
+                {"role": "tool", "id": "u1", "name": "search_people", "content": "{}"}]  # fmt: skip
+    provider.complete("S", messages, TOOLS, use_tools=False)
+    again = json.loads(seen[1].content)
+    assert again["messages"][1] == {"role": "assistant", "content": reply.turn}
+    assert again["toolConfig"]["tools"][0]["toolSpec"]["name"] == "search_people"
+
+
+def test_a_reply_from_another_provider_is_sent_in_the_common_shape() -> None:
+    seen: list[httpx.Request] = []
+    provider = _provider("anthropic", [_ending("anthropic", "end_turn")], seen)
+    call = {"id": "t1", "name": "search_people", "arguments": {"topic": "HIV"}}
+    native = {"provider": "bedrock", "content": [{"toolUse": {}}]}
+    turn = {"role": "assistant", "text": "", "tool_calls": [call], "native": native}
+    provider.complete("S", [{"role": "user", "text": "Who?"}, turn,
+                            {"role": "tool", "id": "t1", "name": "search_people", "content": "{}"}],
+                      TOOLS)  # fmt: skip
+    sent = json.loads(seen[0].content)["messages"][1]["content"]
+    assert sent == [
+        {"type": "tool_use", "id": "t1", "name": "search_people", "input": {"topic": "HIV"}}
+    ]
+
+
+@pytest.mark.parametrize(("provider", "stop", "error", "said"), [
+    ("anthropic", "max_tokens", CutOff, "cut off at 16,000 tokens"),
+    ("anthropic", "refusal", Declined, "stop reason refusal, cyber"),
+    ("anthropic", "model_context_window_exceeded", CutOff, "context window"),
+    ("openai", "length", CutOff, "cut off at 1,500 tokens"),
+    ("openai", "content_filter", Declined, "content_filter"),
+    ("bedrock", "max_tokens", CutOff, "raise [ai] max_tokens"),
+    ("bedrock", "content_filtered", Declined, "content_filtered"),
+    ("bedrock", "guardrail_intervened", Declined, "guardrail_intervened"),
+    ("bedrock", "malformed_tool_use", ProviderError, "could not be read"),
+])  # fmt: skip
+def test_a_reply_that_ends_short_of_an_answer_says_why(provider: str, stop: str,
+                                                       error: type, said: str) -> None:  # fmt: skip
+    """A reply cut off at max_tokens, or declined, is never taken for a whole answer."""
+    extra = (
+        {"stop_details": {"type": "refusal", "category": "cyber"}} if stop == "refusal" else None
+    )
+    seen: list[httpx.Request] = []
+    with pytest.raises(error) as caught:
+        _provider(provider, [_ending(provider, stop, extra)], seen).complete(
+            "S", [{"role": "user", "text": "Hi"}])  # fmt: skip
+    assert said in str(caught.value)
+
+
+def test_a_tool_call_cut_off_mid_way_says_it_was_cut_off() -> None:
+    cut = _sse([
+        {"type": "content_block_start", "index": 0, "content_block": {
+            "type": "tool_use", "id": "t1", "name": "search_people", "input": {}}},
+        {"type": "content_block_delta", "index": 0, "delta": {
+            "type": "input_json_delta", "partial_json": '{"top'}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "message_delta", "delta": {"stop_reason": "max_tokens"}},
+    ])  # fmt: skip
+    with pytest.raises(CutOff):
+        _provider("anthropic", [cut], []).complete("S", [{"role": "user", "text": "Hi"}], TOOLS)
 
 
 @pytest.mark.parametrize(("method", "url", "signature"), [

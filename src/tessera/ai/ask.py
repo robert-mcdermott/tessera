@@ -28,7 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import Engine
 
 from tessera.ai import log
-from tessera.ai.providers import Provider, ProviderError
+from tessera.ai.providers import CutOff, Declined, Provider, ProviderError
 from tessera.ai.tools import REF, TOOL_NAMES, TOOLS, Record, Toolbox, kind_of, normalize_ref
 from tessera.config import AIConfig
 from tessera.core.clock import utc_now
@@ -204,6 +204,13 @@ class Exchange:
                                "(the day starts at midnight UTC).")  # fmt: skip
             else:
                 yield from self._converse()
+        except CutOff as exc:
+            self.status, self.error = "failed", str(exc)
+            self.answer = ("The answer was cut off before it was finished. An admin can allow "
+                           "longer answers with the assistant's max_tokens setting.")  # fmt: skip
+        except Declined as exc:
+            self.status, self.error = "declined", str(exc)
+            self.answer = "The model declined to answer this question."
         except ProviderError as exc:
             self.status, self.error = "failed", str(exc)
             self.answer = "The assistant could not reach its model. Try again in a moment."
@@ -234,8 +241,11 @@ class Exchange:
         while True:
             self.rounds += 1
             may_call = self.rounds <= MAX_ROUNDS and calls_made < MAX_CALLS
-            text, calls, shown = "", [], 0
-            for event in self.provider.stream(self.system, messages, TOOLS if may_call else None):
+            text, calls, shown, native = "", [], 0, None
+            # The tools stay defined on every round, so the conversation the model's thinking
+            # was bound to never changes; once the limits are reached it is asked not to call
+            # them.
+            for event in self.provider.stream(self.system, messages, TOOLS, use_tools=may_call):
                 if event["type"] == "text" and event["text"]:
                     text += event["text"]
                     # Nothing is shown until the text cites a record a tool returned, so an
@@ -245,6 +255,8 @@ class Exchange:
                         shown = len(text)
                 elif event["type"] == "tool_call":
                     calls.append({k: event[k] for k in ("id", "name", "arguments")})
+                elif event["type"] == "turn":  # the reply as the provider gave it, thinking too
+                    native = {"provider": event["provider"], "content": event["content"]}
                 elif event["type"] == "done":
                     for key in ("input", "output"):
                         self.usage[key] += int((event.get("usage") or {}).get(key, 0))
@@ -252,7 +264,8 @@ class Exchange:
                 break
             if shown:
                 yield {"type": "discard"}
-            messages.append({"role": "assistant", "text": text, "tool_calls": calls})
+            messages.append({"role": "assistant", "text": text, "tool_calls": calls,
+                             "native": native})  # fmt: skip
             for call in calls:
                 calls_made += 1
                 arguments = call["arguments"] if isinstance(call["arguments"], dict) else {}

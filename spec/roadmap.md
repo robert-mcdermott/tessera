@@ -197,6 +197,8 @@ Detail: [waves/wave-7.md](waves/wave-7.md)
 
 Released as [v1.0.0](https://github.com/robert-mcdermott/tessera/releases/tag/v1.0.0) on 2026-11-09. Detail: [waves/wave-8.md](waves/wave-8.md)
 
+A fix release, [v1.0.1](https://github.com/robert-mcdermott/tessera/releases/tag/v1.0.1), followed on 2026-11-28: the assistant with current Claude models (no temperature sent unless set, thinking given back with tool results, room for thinking in the longest reply, and answers cut off or declined said so), and the *found* column of `tessera runs`. Detail: the [changelog](../CHANGELOG.md).
+
 ## Later, for much larger organizations
 
 Wave 7 measured 10,000 people and 1,000,000 publications and recorded what misses its budgets there. None of it matters at the size above, and the first item changes how authorship is decided, so it waits until an organization of that size needs it:

@@ -38,7 +38,7 @@ from typing import Any
 from sqlalchemy import MetaData, create_engine, select, text
 
 REPO = Path(__file__).resolve().parents[1]
-RELEASES = ("v0.1.0", "v0.2.0", "v0.3.0", "v0.4.0", "v0.5.0", "v0.6.0", "v0.7.0")
+RELEASES = ("v0.1.0", "v0.2.0", "v0.3.0", "v0.4.0", "v0.5.0", "v0.6.0", "v0.7.0", "v1.0.0")
 PYTHON = sys.executable
 TESSERA = [PYTHON, "-m", "tessera"]
 

@@ -20,7 +20,7 @@ else echo "Neither podman nor docker is installed." >&2; exit 1
 fi
 
 if [ "${1:-start}" = "stop" ]; then
-  "$ENGINE" rm -f "$NAME" >/dev/null 2>&1 || true
+  "$ENGINE" rm -f -v "$NAME" >/dev/null 2>&1 || true  # -v: and its storage volume
   echo "Removed $NAME"
   exit 0
 fi

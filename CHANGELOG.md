@@ -2,9 +2,25 @@
 
 All notable changes to Tessera are recorded here. Versions follow [semantic versioning](https://semver.org/). Waves 1 to 7 shipped as 0.1.0 to 0.7.0, and wave 8 ships as 1.0.0; from 1.0, [Compatibility](docs/compatibility.md) says what each kind of release may change.
 
-## Unreleased
+## 1.0.1 (2026-11-28)
 
-**Fixed:** `tessera runs` shows how many records each fetch found, in a new *found* column, as *Running Tessera* and *Describing your organization* said it did. Until now only **Admin → Sources** showed it.
+A fix release: the assistant works with current Claude models.
+
+**Fixed**
+
+- **The assistant with current Claude models.** Tessera sent a `temperature` (0.2 unless set) with every request, and Claude Opus 4.7 and later, Claude Sonnet 5 and later, Claude Haiku 5.5, and the Fable models refuse one other than their own default, as OpenAI's reasoning models do. So with `provider = "anthropic"` and such a model, every question, summary, and biosketch draft failed with an error 400; requests through Amazon Bedrock sent the temperature too. Tessera now sends none unless `[ai] temperature` sets one.
+- **Thinking given back with tool results.** These models think before they call a tool, and must be given that thinking back, unchanged, with the tool's results; Tessera dropped it. Each reply in a question's tool loop now goes back as it came: thinking blocks and their signatures with `anthropic`, reasoning blocks with `bedrock`.
+- **A question's last round keeps its tools.** When a question had used up its tool calls, Tessera asked for the answer with the tools taken away, which changes the conversation the model's thinking is bound to (and a conversation that holds tool calls needs its tools). The tools now stay, and the model is asked not to call them; Bedrock's Converse API cannot be asked, so a further call there ends the question with what the model wrote.
+- **An answer cut off or declined says so.** A reply that reached `max_tokens` was kept as if it were whole, so a summary or a draft could stop mid-sentence. Now the asker is told it was cut off, and the error, in the log and from `tessera ai check`, says to raise `[ai] max_tokens`. A reply the model, or a filter in front of it, declined says so, instead of that the model could not be reached.
+- `tessera runs` shows how many records each fetch found, in a new *found* column, as *Running Tessera* and *Describing your organization* said it did. Until now only **Admin → Sources** showed it.
+- For contributors: `scripts/dev-postgres.sh stop` (which `scripts/test-both.sh` and `scripts/check-upgrades.sh` run when they finish) removes the disposable database's storage volume too; each run used to leave one behind in podman or docker. `scripts/check-upgrades.sh` now checks upgrades from 1.0.0 as well. A test of the demo's openings, which failed once the real calendar passed one of the demo's deadlines (from 2026-11-18), judges them on the demo's own date.
+
+**Changed**
+
+- `[ai] temperature` is not sent unless set (it was 0.2). With a local model, such as one served by Ollama, set `temperature = 0.2` to keep answers as steady as before.
+- `[ai] max_tokens`, when unset, is 16,000 with `anthropic` and `bedrock` (it was 1,500), since current Claude models always think before they answer and the thinking counts toward it; with `openai` it stays 1,500. `TESSERA_AI_TEMPERATURE` or `TESSERA_AI_MAX_TOKENS` set to nothing leaves the setting unset.
+
+**Upgrading from 1.0.0:** install 1.0.1 and restart `tessera serve`. There are no migrations, and your configuration loads as it is. If your assistant uses a local model and relied on the old temperature, add `temperature = 0.2` to `[ai]`.
 
 ## 1.0.0 (2026-11-09)
 

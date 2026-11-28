@@ -277,14 +277,16 @@ The optional assistant; see [The assistant](assistant.md). Without this section,
 | `api_key_env` | text | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `AWS_BEARER_TOKEN_BEDROCK` | The environment variable holding the key; with no key set, none is sent (fine for local servers) |
 | `region` | text | `""` | Bedrock: the AWS region (required for Bedrock) |
 | `headers` | list | `[]` | Extra `"Name: value"` headers for a gateway; never a key |
-| `max_tokens` | number | `1500` | The longest answer, in tokens |
-| `temperature` | number | `0.2` | 0 to 2; lower is steadier |
+| `max_tokens` | number | `16000` for `anthropic` and `bedrock`, `1500` for `openai` | The longest reply, in tokens, the model's thinking included (1 to 64000) |
+| `temperature` | number | not sent | 0 to 2; lower is steadier. Set it only for a model that takes one (see below) |
 | `timeout_seconds` | number | `120` | How long to wait for the provider |
 | `daily_limit` | number | `100` | Requests to the model per person per day (questions, and summary and biosketch drafts); 0 for no limit |
 | `roles` | list | `[]` | The roles that may use it (`admin`, `curator`, `manager`, `researcher`, `viewer`); empty for everyone who may read. Admins always may |
 | `log_days` | number | `365` | How long exchanges stay in the log |
 
 A setting named like a key (`api_key`, `secret`, `token`, `password`) is refused, and so is an `Authorization` header: keys belong in the environment.
+
+**Temperature and the longest reply.** Current Claude models (Claude Opus 4.7 and later, Claude Sonnet 5 and later, Claude Haiku 5.5, and the Fable models) refuse a `temperature` other than their own default, and so do OpenAI's reasoning models, so Tessera sends none unless you set one. Set it for a model that takes one, such as a local model served by Ollama, where `temperature = 0.2` keeps answers steady. The same models always think before they answer, and the thinking counts toward `max_tokens`, so its default with `anthropic` and `bedrock` leaves room for it. An answer that reaches the limit is never kept as if it were whole: the asker is told it was cut off, and the log says to raise `max_tokens`. `TESSERA_AI_TEMPERATURE` or `TESSERA_AI_MAX_TOKENS` set to nothing leaves the setting unset.
 
 ## `[auth.oidc]`
 

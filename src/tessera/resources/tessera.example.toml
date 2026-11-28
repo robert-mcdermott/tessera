@@ -223,7 +223,11 @@ backup_days = 7     # warn when the last `tessera backup` is older than this; 0 
 # api_key_env = ""
 # region = ""              # Bedrock only, such as "us-west-2"
 # headers = []             # extra "Name: value" headers a gateway needs (no secrets)
-# max_tokens = 1500
+# # The longest reply, thinking included; leave it out for 16000 with anthropic and bedrock
+# # (current Claude models always think first) and 1500 with openai.
+# max_tokens = 16000
+# # Leave it out unless your model takes one: current Claude models refuse a temperature.
+# # A local model such as one served by Ollama answers more steadily with 0.2.
 # temperature = 0.2
 # timeout_seconds = 120
 # daily_limit = 100        # questions per person per day; 0 for no limit
