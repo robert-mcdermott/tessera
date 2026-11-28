@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>API reference · Tessera</title>
-<meta name="description" content="Every endpoint of the JSON API, generated from Tessera's OpenAPI document (version 1.0.0). For conventions, sign-in, and examples, see The API . A running instance serves the same reference at /api/do">
+<meta name="description" content="Every endpoint of the JSON API, generated from Tessera's OpenAPI document (version 1.0.1). For conventions, sign-in, and examples, see The API . A running instance serves the same reference at /api/do">
 <meta property="og:title" content="API reference">
-<meta property="og:description" content="Every endpoint of the JSON API, generated from Tessera's OpenAPI document (version 1.0.0). For conventions, sign-in, and examples, see The API . A running instance serves the same reference at /api/do">
+<meta property="og:description" content="Every endpoint of the JSON API, generated from Tessera's OpenAPI document (version 1.0.1). For conventions, sign-in, and examples, see The API . A running instance serves the same reference at /api/do">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://robert-mcdermott.github.io/tessera/images/social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -20,7 +20,7 @@
 <a class="skip" href="#content">Skip to content</a>
 <header class="top">
   <button class="menu-button" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu">☰</button>
-  <a class="brand" href="index.html"><img src="assets/tessera-mark.svg" alt="" width="26" height="26"><span>Tessera</span><span class="version">v1.0.0</span></a>
+  <a class="brand" href="index.html"><img src="assets/tessera-mark.svg" alt="" width="26" height="26"><span>Tessera</span><span class="version">v1.0.1</span></a>
   <div class="search" role="search">
     <input id="search" type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
     <kbd>/</kbd>
@@ -35,7 +35,7 @@
   <nav class="menu" id="menu" aria-label="Documentation"><div class="menu-group"><div class="menu-title">Start</div><ul><li><a href="index.html">Overview</a></li><li><a href="getting-started.html">Getting started</a></li><li><a href="adopting.html">Adopting Tessera</a></li><li><a href="organization-profile.html">Describing your organization</a></li></ul></div><div class="menu-group"><div class="menu-title">Use</div><ul><li><a href="curation.html">Curating</a></li><li><a href="discovery.html">Finding experts</a></li><li><a href="groups.html">Groups</a></li><li><a href="profiles.html">Profiles</a></li><li><a href="insight.html">Insight</a></li><li><a href="opportunities.html">Opportunities</a></li><li><a href="public-site.html">The public site</a></li></ul></div><div class="menu-group"><div class="menu-title">Run</div><ul><li><a href="branding.html">Look and words</a></li><li><a href="configuration.html">Configuration</a></li><li><a href="operations.html">Running Tessera</a></li><li><a href="assistant.html">The assistant</a></li></ul></div><div class="menu-group"><div class="menu-title">Reference</div><ul><li><a href="api.html">The API</a></li><li><a href="api-reference.html" aria-current="page">API reference</a></li><li><a href="cli.html">Command reference</a></li><li><a href="compatibility.html">Compatibility</a></li><li><a href="changelog.html">Changelog</a></li></ul></div></nav>
   <main id="content" class="content">
 <h1 id="api-reference">API reference</h1>
-<p>Every endpoint of the JSON API, generated from Tessera's OpenAPI document (version 1.0.0). For conventions, sign-in, and examples, see <a href="api.html">The API</a>. A running instance serves the same reference at <code>/api/docs</code> and the document itself at <code>/api/openapi.json</code>.</p>
+<p>Every endpoint of the JSON API, generated from Tessera's OpenAPI document (version 1.0.1). For conventions, sign-in, and examples, see <a href="api.html">The API</a>. A running instance serves the same reference at <code>/api/docs</code> and the document itself at <code>/api/openapi.json</code>.</p>
 <h2 id="system">System<a class="anchor" href="#system" aria-label="Link to this section">#</a></h2>
 <section class="endpoint" id="get-apiv1healthlive"><h3><span class="method method-get">GET</span> <code>/api/v1/health/live</code><a class="anchor" href="#get-apiv1healthlive" aria-label="Link to this endpoint">#</a></h3><p>Alive: the process answers</p><p class="muted">For a supervisor deciding whether to restart the process: it depends on nothing else.</p></section>
 <section class="endpoint" id="get-apiv1healthready"><h3><span class="method method-get">GET</span> <code>/api/v1/health/ready</code><a class="anchor" href="#get-apiv1healthready" aria-label="Link to this endpoint">#</a></h3><p>Ready: the ledger, at the current schema, and the lake</p><p class="muted">For a load balancer deciding whether to send traffic: ``200`` when the ledger and lake
@@ -218,7 +218,7 @@ same link differently, the more recent decision holds and the result lists the c
 <section class="endpoint" id="post-apiv1adminbrandingcheck"><h3><span class="method method-post">POST</span> <code>/api/v1/admin/branding/check</code><a class="anchor" href="#post-apiv1adminbrandingcheck" aria-label="Link to this endpoint">#</a></h3><p>Check proposed branding: contrast by day and night, and problems</p></section>
 <section class="endpoint" id="post-apiv1adminbrandingimagesimage"><h3><span class="method method-post">POST</span> <code>/api/v1/admin/branding/images/{image}</code><a class="anchor" href="#post-apiv1adminbrandingimagesimage" aria-label="Link to this endpoint">#</a></h3><p>Upload a logo, favicon, or link-preview image</p><div class="table-wrap"><table class="fields fields-5"><thead><tr><th>Parameter</th><th>In</th><th>Type</th><th>Required</th><th>Meaning</th></tr></thead><tbody><tr><td><code>image</code></td><td>path</td><td>string</td><td>yes</td><td></td></tr></tbody></table></div></section>
     <nav class="pager" aria-label="Pages"><a class="prev" href="api.html"><span>Previous</span>The API</a><a class="next" href="cli.html"><span>Next</span>Command reference</a></nav>
-    <footer class="foot">Describes Tessera 1.0.0. Apache License 2.0. Screenshots show an invented organization; every person and record in them is fictional.</footer>
+    <footer class="foot">Describes Tessera 1.0.1. Apache License 2.0. Screenshots show an invented organization; every person and record in them is fictional.</footer>
   </main>
   <aside class="toc" aria-label="On this page"><div class="menu-title">On this page</div><ul><li class="l2"><a href="#system">System</a></li><li class="l2"><a href="#sessions-and-accounts">Sessions and accounts</a></li><li class="l2"><a href="#search-and-overview">Search and overview</a></li><li class="l2"><a href="#people">People</a></li><li class="l2"><a href="#discovery">Discovery</a></li><li class="l2"><a href="#publications-grants-and-studies">Publications, grants, and studies</a></li><li class="l2"><a href="#curation">Curation</a></li><li class="l2"><a href="#evidence-model">Evidence model</a></li><li class="l2"><a href="#groups">Groups</a></li><li class="l2"><a href="#impact">impact</a></li><li class="l2"><a href="#opportunities">opportunities</a></li><li class="l2"><a href="#teams">teams</a></li><li class="l2"><a href="#profiles">profiles</a></li><li class="l2"><a href="#insight">insight</a></li><li class="l2"><a href="#saved-searches">saved searches</a></li><li class="l2"><a href="#operations">operations</a></li><li class="l2"><a href="#branding">branding</a></li></ul></aside>
 </div>
